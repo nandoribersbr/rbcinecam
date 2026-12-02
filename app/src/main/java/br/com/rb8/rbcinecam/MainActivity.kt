@@ -165,6 +165,10 @@ fun CineCamScreen() {
         audioGranted = permissions[Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     }
+    var vintage by remember { mutableStateOf(false) }
+    var film by remember { mutableStateOf(FilmSettings()) }
+    var filmDialog by remember { mutableStateOf(false) }
+    var filmExporting by remember { mutableStateOf(false) }
     var lens by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var grid by remember { mutableStateOf(true) }
     var mic by remember { mutableStateOf(true) }
@@ -414,6 +418,7 @@ fun CineCamScreen() {
     }
 
     fun startOrStop() {
+        if(filmExporting) { notification="Aguarde a renderização da película"; return }
         recordTapCount++
         Log.i("RBCineCam","REC tapped #$recordTapCount state=$recordingState capture=$captureMode")
         when(recordingState) {
@@ -438,6 +443,11 @@ fun CineCamScreen() {
             Log.e("RBCineCam","REC videoCapture null")
             return
         }
+        if(vintage && hdrHlgActive) {
+            notification="Cinema Vintage requer SDR; aguarde a câmera reabrir"
+            return
+        }
+        val capturedFilm=if(vintage) film else null
         val values=ContentValues().apply {
             put(Video.Media.DISPLAY_NAME, "RBCineCam_${System.currentTimeMillis()}.mp4")
             put(Video.Media.MIME_TYPE,"video/mp4")
@@ -508,6 +518,15 @@ fun CineCamScreen() {
                             notification="Vídeo salvo com sucesso"
                             error=null
                             Toast.makeText(context,"Vídeo salvo em Movies/RBCineCam",Toast.LENGTH_SHORT).show()
+                            if(capturedFilm?.automatic==true) {
+                                filmExporting=true
+                                notification="Original salvo • renderizando película…"
+                                FilmExporter.export(context,event.outputResults.outputUri,capturedFilm) { result ->
+                                    filmExporting=false
+                                    notification=if(result.isSuccess) "Película exportada • original preservado"
+                                    else "Falha na emulação • original preservado: ${result.exceptionOrNull()?.message}"
+                                }
+                            } else if(capturedFilm!=null) notification="Original salvo • exporte a película na galeria"
                         }
                     }
                 }
@@ -685,15 +704,21 @@ fun CineCamScreen() {
         return
     }
 
-    MaterialTheme(colorScheme=darkColorScheme(primary=Blue, background=Ink)) {
-        Surface(color=Ink, modifier=Modifier.fillMaxSize()) {
+    MaterialTheme(colorScheme=darkColorScheme(primary=if(vintage) Gold else Blue, background=Ink)) {
+        Surface(color=if(vintage) Color(0xFF211D18) else Ink, modifier=Modifier.fillMaxSize()) {
             if(gallery) {
                 InternalGallery(onClose={gallery=false})
             } else Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(9.dp),modifier=Modifier.fillMaxWidth().height(32.dp).zIndex(4f)) {
                     Text("RB",color=Color.White,fontWeight=FontWeight.Black)
-                    Text("CineCam",color=Red,fontWeight=FontWeight.Bold)
+                    Text("CineCam",color=if(vintage) Gold else Red,fontWeight=FontWeight.Bold)
+                    TextButton(onClick={
+                        vintage=!vintage
+                        if(vintage) hdrHlgRequested=false
+                    },enabled=recordingState==RecordingUiState.IDLE && !filmExporting) {
+                        Text(if(vintage) "Vintage" else "Digital",color=if(vintage) Gold else Blue)
+                    }
                     Text(if(actualQuality==Quality.UHD) "4K" else if(actualQuality==Quality.FHD) "FHD" else "HD",color=Color.White)
                     Text("FPS auto",color=Color.LightGray,style=MaterialTheme.typography.labelSmall)
                     Text(if(hdrHlgActive) "HLG10 HDR" else "SDR",color=if(hdrHlgActive) Gold else Color.LightGray,
@@ -724,6 +749,24 @@ fun CineCamScreen() {
                             scaleType=PreviewView.ScaleType.FILL_CENTER
                             previewView=this
                         } }, modifier=Modifier.fillMaxSize().zIndex(0f))
+                        if(vintage) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val target=film.profile.aspect
+                                val w=size.width; val h=size.height
+                                if(w/h>target) {
+                                    val margin=(w-h*target)/2f
+                                    drawRect(Color.Black.copy(alpha=.65f),size=androidx.compose.ui.geometry.Size(margin,h))
+                                    drawRect(Color.Black.copy(alpha=.65f),topLeft=Offset(w-margin,0f),size=androidx.compose.ui.geometry.Size(margin,h))
+                                } else {
+                                    val margin=(h-w/target)/2f
+                                    drawRect(Color.Black.copy(alpha=.65f),size=androidx.compose.ui.geometry.Size(w,margin))
+                                    drawRect(Color.Black.copy(alpha=.65f),topLeft=Offset(0f,h-margin),size=androidx.compose.ui.geometry.Size(w,margin))
+                                }
+                            }
+                            Box(Modifier.align(Alignment.TopStart).padding(8.dp).zIndex(10f)){
+                                FilmBadge(film,recordingState==RecordingUiState.IDLE && !filmExporting){filmDialog=true}
+                            }
+                        }
                         if(hist || zebra || peaking) previewView?.let { MonitorOverlay(it, hist, zebra, peaking) }
                         if(focusPoint!=null) {
                             Canvas(Modifier.fillMaxSize()) {
@@ -803,7 +846,7 @@ fun CineCamScreen() {
                             CineButton(if(recordingState==RecordingUiState.PAUSED) "reproduzir" else "pausar",
                                 if(recordingState==RecordingUiState.PAUSED) "Retomar" else "Pausar") { pauseOrResume() }
                         } else {
-                            CineButton("galeria","Galeria",enabled=recordingState==RecordingUiState.IDLE) { gallery=true }
+                            CineButton("galeria","Galeria",enabled=recordingState==RecordingUiState.IDLE && !filmExporting) { gallery=true }
                         }
                     }
                 }
@@ -935,6 +978,7 @@ fun CineCamScreen() {
                     }
                 }
             }
+            if(filmDialog) FilmSettingsDialog(film,{film=it},{filmDialog=false})
             if(formatDialog) AlertDialog(onDismissRequest={formatDialog=false},
                 title={Text("Formatos de captura")},
                 text={
@@ -947,7 +991,7 @@ fun CineCamScreen() {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Text("HLG 10-bit",modifier=Modifier.weight(1f))
                             Switch(checked=hdrHlgRequested,
-                                enabled=hlgSupported && recordingState==RecordingUiState.IDLE,
+                                enabled=!vintage && hlgSupported && recordingState==RecordingUiState.IDLE,
                                 onCheckedChange={hdrHlgRequested=it;formatDialog=false})
                         }
                         Text(if(hlgSupported) "HLG10 anunciado; o modo só será ativado após reabrir sessão e testar compatibilidade."
