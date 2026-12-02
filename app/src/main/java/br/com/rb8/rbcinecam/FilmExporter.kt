@@ -45,6 +45,7 @@ object FilmExporter {
                 RgbAdjustment.Builder().setRedScale(p.red(strength))
                     .setGreenScale(p.green(strength)).setBlueScale(p.blue(strength)).build(),
                 Contrast(p.contrast(strength)),
+                FilmTextureEffect(settings),
                 Presentation.createForAspectRatio(p.aspect,Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
             ))
             val item=EditedMediaItem.Builder(MediaItem.fromUri(source)).setEffects(effects).build()

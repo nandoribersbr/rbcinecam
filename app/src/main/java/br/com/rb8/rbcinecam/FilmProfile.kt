@@ -16,6 +16,23 @@ enum class FilmProfile(val label:String, val aspect:Float, private val r:Float,
     fun green(strength:Float)=scale(g,strength)
     fun blue(strength:Float)=scale(b,strength)
     fun contrast(strength:Float)=c*strength.coerceIn(0f,1f)
+    fun grainAmount(strength:Float):Float = when(this) {
+        EIGHT -> .115f
+        SUPER8 -> .095f
+        SIXTEEN -> .074f
+        SUPER16 -> .060f
+        THIRTYFIVE -> .038f
+        LARGE70 -> .022f
+        IMAX -> .016f
+    } * strength.coerceIn(0f,1f)
+    val grainSize:Float get()=when(this) {
+        EIGHT,SUPER8 -> 3.5f
+        SIXTEEN,SUPER16 -> 2.2f
+        THIRTYFIVE -> 1.4f
+        else -> 1f
+    }
 }
 data class FilmSettings(val profile:FilmProfile=FilmProfile.THIRTYFIVE,
-    val strength:Float=.75f, val automatic:Boolean=true)
+    val strength:Float=.75f, val automatic:Boolean=true,
+    val grain:Float=.65f,val halation:Float=.25f,val weave:Float=0f)
+fun filmFrameSeed(timestampUs:Long):Float = ((timestampUs.coerceAtLeast(0L)/1000L)%4096L).toFloat()
