@@ -44,8 +44,13 @@ fun InternalGallery(onClose:()->Unit){
     val context=LocalContext.current
     var list by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var selected by remember { mutableStateOf<Uri?>(null) }
+    var exportSource by remember { mutableStateOf<Uri?>(null) }
+    var film by remember { mutableStateOf(FilmSettings()) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf("") }
+    var refresh by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit){
+    LaunchedEffect(refresh){
         try{ list=withContext(Dispatchers.IO){userVideos(context)} }
         catch(ex:Exception){failure="Erro na galeria: "+ex.message}
     }
@@ -54,8 +59,8 @@ fun InternalGallery(onClose:()->Unit){
         .background(Color(0xFF080B10))
         .padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween){
-            Text("Galeria do RB CineCam",color=Color.White)
-            TextButton(onClick={if(selected!=null)selected=null else onClose()}) {
+            Text(if(exportStatus.isEmpty()) "Galeria do RB CineCam" else exportStatus,color=Color.White)
+            TextButton(enabled=!exporting,onClick={if(selected!=null)selected=null else onClose()}) {
                 Text(if(selected!=null)"Voltar à galeria" else "Voltar à câmera")
             }
         }
@@ -77,11 +82,26 @@ fun InternalGallery(onClose:()->Unit){
                     shape=RoundedCornerShape(8.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp),
                         horizontalArrangement=Arrangement.SpaceBetween) {
-                        Text(item.title,color=Color.White)
+                        Text(item.title,color=Color.White,modifier=Modifier.weight(1f))
+                        TextButton(enabled=!exporting,onClick={exportSource=item.uri}){Text("Película")}
                         Text((item.duration/1000).toString()+" s",color=Color.LightGray)
                     }
                 }
             }
         }
     }
+    if(exportSource!=null) FilmSettingsDialog(film,{film=it},{exportSource=null},onConfirm={
+        val source=exportSource
+        exportSource=null
+        if(source!=null) {
+            exporting=true
+            exportStatus="Renderizando película…"
+            FilmExporter.export(context,source,film){ result ->
+                exporting=false
+                exportStatus=if(result.isSuccess) "Película salva: original preservado"
+                    else "Falha na exportação: original preservado"
+                refresh++
+            }
+        }
+    })
 }
